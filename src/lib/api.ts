@@ -295,6 +295,15 @@ export interface CorporateMemberComparison {
   departedMemberCount: number;
   reactivatedMemberCount: number;
   conflictMemberCount: number;
+  conflicts: CorporateMemberConflict[];
+}
+
+/** Pessoa que a planilha coloca em outra empresa. Fica onde estava, sem ser movida nem inativada. */
+export interface CorporateMemberConflict {
+  evoMemberId: number;
+  memberName: string;
+  currentCompanyTaxId: string | null;
+  spreadsheetCompanyTaxIds: string[];
 }
 
 export interface CompanyBillingHistoryEntry {
