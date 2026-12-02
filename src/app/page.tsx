@@ -2535,6 +2535,12 @@ function CompanyCatalogImportPage({ onBack, onSynchronized }: {
   onBack: () => void;
   onSynchronized: (message: string) => Promise<void>;
 }) {
+  const companyLabel = (taxId: string | null) => {
+    if (!taxId) return "nenhuma (pessoa nova)";
+    const company = preview?.companies.find((candidate) => candidate.taxId === taxId);
+    const formatted = taxId.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+    return company ? `${company.evoName} (${formatted})` : formatted;
+  };
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<CompanyCatalogImportPreview | null>(null);
   const [result, setResult] = useState<CompanyCatalogImportResult | null>(null);
@@ -2579,7 +2585,10 @@ function CompanyCatalogImportPage({ onBack, onSynchronized }: {
       await onSynchronized(
         `${synchronization.linkedCompanyCount} empresa(s) vinculada(s). `
         + `${synchronization.memberComparison.newMemberCount} colaborador(es) novo(s), `
-        + `${synchronization.memberComparison.departedMemberCount} inativado(s).`,
+        + `${synchronization.memberComparison.departedMemberCount} inativado(s)`
+        + (synchronization.memberComparison.conflictMemberCount > 0
+          ? `, ${synchronization.memberComparison.conflictMemberCount} conflito(s) mantido(s) na empresa atual.`
+          : "."),
       );
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Não foi possível adicionar as empresas da planilha.");
@@ -2687,6 +2696,22 @@ function CompanyCatalogImportPage({ onBack, onSynchronized }: {
           <ImportMetric label="Reativados" value={preview.memberComparison.reactivatedMemberCount.toString()} />
           <ImportMetric label="Conflitos" value={preview.memberComparison.conflictMemberCount.toString()} />
         </div>
+
+        {preview.memberComparison.conflicts.length > 0 && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+            <p className="font-extrabold">{preview.memberComparison.conflicts.length} colaborador(es) com empresa diferente da base</p>
+            <p className="mt-1">Não impedem a atualização: cada um continua na empresa atual, sem ser movido nem inativado. Corrija a Profissão no EVO se a empresa atual estiver errada.</p>
+            <ul className="mt-3 space-y-1">
+              {preview.memberComparison.conflicts.map((conflict) => (
+                <li key={conflict.evoMemberId}>
+                  <strong>{conflict.memberName}</strong> <span className="text-amber-700">#{conflict.evoMemberId}</span>
+                  {" · "}fica em {companyLabel(conflict.currentCompanyTaxId)}
+                  {" · "}planilha: {conflict.spreadsheetCompanyTaxIds.map(companyLabel).join(", ")}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="panel mt-5 overflow-hidden">
           <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4"><p className="font-extrabold">Resultado da análise</p><p className="mt-1 text-sm text-slate-500">{preview.analyzedRowCount} linhas analisadas em {preview.fileName}. Somente as empresas marcadas como novas serão cadastradas.</p></div>
