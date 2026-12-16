@@ -463,6 +463,16 @@ export interface CompanyAsaasSynchronization {
   message: string;
 }
 
+export interface CompanyInvoiceAddressCheck {
+  taxId: string;
+  displayName: string;
+  status: "Complete" | "Incomplete" | "NotFound" | "Ambiguous" | "Error";
+  customerId: string | null;
+  missingFields: string[];
+  hasCatalogAddress: boolean;
+  message: string;
+}
+
 export interface ChargeHistoryEntry {
   chargeBatchId: string;
   billingDraftId: string;
@@ -679,6 +689,8 @@ export const api = {
         method: "POST",
       },
     ),
+  checkProductionInvoiceAddresses: () =>
+    request<CompanyInvoiceAddressCheck[]>("/api/companies/asaas/production-invoice-address-check"),
   getCatalogCompanyMembers: (taxId: string) =>
     request<CorporateMember[]>(`/api/companies/${encodeURIComponent(taxId)}/members`),
   getCorporateCatalogMembers: () =>

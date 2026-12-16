@@ -41,6 +41,7 @@ import {
   CompanyCatalogImportResult,
   CompanyCatalogImportSummary,
   CompanyFilters,
+  CompanyInvoiceAddressCheck,
   CorporateMember,
   CompanySchedule,
   EvoCorporateMember,
@@ -1095,6 +1096,7 @@ export default function BillingApplication() {
                 onImportCatalog={() => setPage("companyCatalogImport")}
                 onNewCompany={() => setPage("companyForm")}
                 onOpenCompany={(company) => { setSelectedCompanyTaxId(company.taxId); setPage("companyDetail"); }}
+                productionReadAvailable={integrationStatus?.production.readOperationsEnabled ?? false}
               />
             )}
             {page === "companyForm" && (
@@ -1401,7 +1403,7 @@ function MembersPage({ members, search, onSearchChange }: { members: EvoMember[]
   </section>;
 }
 
-function CompaniesPage({ companies, filterKey, latestImport, search, onFiltersChange, onImportCatalog, onNewCompany, onOpenCompany }: {
+function CompaniesPage({ companies, filterKey, latestImport, search, onFiltersChange, onImportCatalog, onNewCompany, onOpenCompany, productionReadAvailable }: {
   companies: Company[];
   filterKey: CompanyFilterKey;
   latestImport: CompanyCatalogImportSummary | null;
@@ -1410,6 +1412,7 @@ function CompaniesPage({ companies, filterKey, latestImport, search, onFiltersCh
   onImportCatalog: () => void;
   onNewCompany: () => void;
   onOpenCompany: (company: Company) => void;
+  productionReadAvailable: boolean;
 }) {
   const hasNoCatalogAtAll = companies.length === 0 && filterKey === "all" && !search.trim();
 
@@ -1438,6 +1441,8 @@ function CompaniesPage({ companies, filterKey, latestImport, search, onFiltersCh
         </div>
       </div>
     ) : <>
+      <InvoiceAddressCheckPanel available={productionReadAvailable} />
+
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative max-w-sm flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
@@ -1496,6 +1501,82 @@ function CompaniesPage({ companies, filterKey, latestImport, search, onFiltersCh
       </table></div></div>
     </>}
   </section>;
+}
+
+const invoiceAddressStatusLabel: Record<CompanyInvoiceAddressCheck["status"], string> = {
+  Complete: "Completo",
+  Incomplete: "Endereço incompleto",
+  NotFound: "Sem cliente no Asaas",
+  Ambiguous: "Mais de um cliente",
+  Error: "Falha na consulta",
+};
+
+/**
+ * Confere no Asaas Produção, sem alterar nada, se o cliente de cada empresa
+ * ativa tem o endereço que a nota fiscal exige. Sem ele a prefeitura recusa a
+ * nota com "Endereço do cliente incompleto". A correção é feita no painel do
+ * Asaas; aqui só se descobre quem precisa dela antes de ligar a emissão.
+ */
+function InvoiceAddressCheckPanel({ available }: { available: boolean }) {
+  const [results, setResults] = useState<CompanyInvoiceAddressCheck[] | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function check() {
+    setIsChecking(true);
+    setError(null);
+    try {
+      setResults(await api.checkProductionInvoiceAddresses());
+    } catch (checkError) {
+      setError(checkError instanceof Error ? checkError.message : "Não foi possível conferir os endereços no Asaas Produção.");
+    } finally {
+      setIsChecking(false);
+    }
+  }
+
+  const pending = results?.filter((result) => result.status !== "Complete") ?? [];
+  const completeCount = results ? results.length - pending.length : 0;
+
+  return <div className="panel mb-4 p-5">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="max-w-2xl">
+        <p className="font-extrabold">Endereço para nota fiscal</p>
+        <p className="mt-1 text-sm leading-6 text-slate-500">
+          Confere no Asaas Produção se cada empresa ativa tem logradouro, número, bairro e CEP. Sem eles a nota fiscal é recusada. Nada é alterado no Asaas.
+        </p>
+      </div>
+      <button className="button-secondary" disabled={!available || isChecking} onClick={() => void check()}>
+        {isChecking ? <LoaderCircle className="animate-spin" size={17} /> : <ShieldCheck size={17} />}
+        {isChecking ? "Conferindo..." : "Conferir endereços"}
+      </button>
+    </div>
+    {!available && <p className="mt-3 text-xs leading-5 text-slate-500">Disponível quando a API de produção estiver com a credencial Asaas configurada.</p>}
+    {error && <p className="mt-3 text-sm font-bold text-red-700">{error}</p>}
+    {results && <>
+      <p className="mt-4 text-sm">
+        <span className="font-extrabold">{completeCount} de {results.length}</span> empresas ativas com endereço completo.
+        {pending.length > 0 && <> {pending.length} precisam de atenção.</>}
+      </p>
+      {pending.length > 0 && <div className="mt-3 overflow-x-auto"><table className="min-w-[760px] w-full text-left text-sm">
+        <thead className="border-b border-slate-200 text-xs font-extrabold uppercase tracking-wide text-slate-500"><tr>
+          <th className="py-2 pr-4">Empresa</th>
+          <th className="py-2 pr-4">Situação</th>
+          <th className="py-2 pr-4">Detalhe</th>
+          <th className="py-2">Endereço no catálogo</th>
+        </tr></thead>
+        <tbody>
+          {pending.map((result) => (
+            <tr key={result.taxId} className="border-b border-slate-100 last:border-0">
+              <td className="py-3 pr-4 font-bold">{result.displayName}</td>
+              <td className="py-3 pr-4"><span className={`badge ${result.status === "Error" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}>{invoiceAddressStatusLabel[result.status]}</span></td>
+              <td className="py-3 pr-4 text-slate-600">{result.message}</td>
+              <td className="py-3 text-slate-600">{result.hasCatalogAddress ? "Sim" : "Não"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>}
+    </>}
+  </div>;
 }
 
 function ChargesHubPage({ batches, environment, onNavigate }: { batches: ChargeBatch[]; environment: AsaasEnvironment; onNavigate: (page: Page) => void }) {
